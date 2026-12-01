@@ -110,6 +110,7 @@
         </p>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-glass btn-sm" id="admin-refresh-activity-btn" title="Consultar ahora lo que ella abrió, marcó favorito o respondió">🔄 Ver Respuestas</button>
         <a href="./index.html" target="_blank" class="btn btn-glass btn-sm">👁️ Ver como Ella</a>
         <button type="button" class="btn btn-danger btn-sm hidden" id="cloud-logout-btn">Cerrar Sesión</button>
       </div>
@@ -183,9 +184,14 @@
 
           <!-- Her Reply & Activity Box (shown when she interacts) -->
           <div class="her-reply-box hidden" id="ed-her-activity">
-            <strong style="color:var(--rose-champagne);font-size:0.84rem;display:block;margin-bottom:6px;">
-              💖 Actividad de Ella en este Capítulo:
-            </strong>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+              <strong style="color:var(--rose-champagne);font-size:0.84rem;">
+                💖 Actividad de Ella en este Capítulo:
+              </strong>
+              <button type="button" class="btn btn-glass btn-sm" id="ed-clear-activity-btn" style="font-size:0.72rem;padding:4px 10px;" title="Borra el registro de actividad de este capítulo (útil si hiciste pruebas)">
+                🧹 Limpiar actividad
+              </button>
+            </div>
             <p id="ed-her-activity-text" style="font-size:0.92rem;color:var(--text-ivory);white-space:pre-wrap;"></p>
           </div>
 
@@ -532,7 +538,7 @@
     </div>
   </div>
 
-  <script type="module" src="./js/admin.js?v=20261119M"></script>
+  <script type="module" src="./js/admin.js?v=20261201a"></script>
 </body>
 </html>
 

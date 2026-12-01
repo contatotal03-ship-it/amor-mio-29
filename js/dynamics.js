@@ -245,6 +245,7 @@ function renderTriviaDynamic(card, capsule, payload, onComplete) {
           isSuccess: false,
           buttonText: 'Seguir intentando ✨'
         });
+        onComplete({ dynamicAttempt: opt });
       }
     });
     list.appendChild(btn);
@@ -315,6 +316,7 @@ function renderClueDynamic(card, capsule, payload, onComplete) {
         isSuccess: false,
         buttonText: 'Intentar de nuevo'
       });
+      onComplete({ dynamicAttempt: `Clave probada: ${entered}` });
     }
   };
 

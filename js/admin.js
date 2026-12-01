@@ -25,7 +25,9 @@ import {
   resolveMediaUrl,
   toSpotifyEmbedUrl,
   exportFullBackupJson,
-  importFullBackupJson
+  importFullBackupJson,
+  getHerActivityFromVault,
+  clearHerActivityDay
 } from './store.js';
 import { PUBLIC_CONFIG } from './config.js';
 import { IDEAS_BANK, DYNAMIC_TYPES, getIdeaForDay } from './ideas-bank.js';
@@ -133,8 +135,66 @@ async function enterCommandCenter(mode) {
   }
 
   await refreshAdminData();
+  startAdminActivityAutoRefresh();
   document.getElementById('admin-gate').classList.add('hidden');
   document.getElementById('admin-shell').classList.remove('hidden');
+}
+
+let activityPollTimer = null;
+
+function startAdminActivityAutoRefresh() {
+  if (activityPollTimer) clearInterval(activityPollTimer);
+  activityPollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      refreshHerActivityOnly().catch(() => {});
+    }
+  }, 12000);
+}
+
+async function refreshHerActivityOnly(showFeedback = false) {
+  if (getBackendMode() !== 'github') {
+    if (showFeedback) {
+      await refreshAdminData();
+      showToast('🔄 Datos actualizados');
+    }
+    return;
+  }
+  const activity = await getHerActivityFromVault();
+  for (const cap of state.capsules) {
+    const actDay = activity?.days?.[String(cap.dayNumber)] || {};
+    const events = Array.isArray(activity?.events)
+      ? activity.events.filter((ev) => ev.dayNumber === cap.dayNumber)
+      : [];
+    cap.isOpenedByHer = Boolean(actDay.isOpenedByHer);
+    cap.openedAt = actDay.openedAt || null;
+    cap.isFavorite = Boolean(actDay.isFavorite);
+    cap.dynamicDone = Boolean(actDay.dynamicDone);
+    cap.dynamicAnswer = actDay.dynamicAnswer || '';
+    cap.herReply = actDay.herReply || '';
+    cap.herEvents = events;
+  }
+  if (state.draftCapsule) {
+    const currentSaved = getSavedCapsule(state.draftCapsule.dayNumber);
+    if (currentSaved) {
+      state.draftCapsule.isOpenedByHer = currentSaved.isOpenedByHer;
+      state.draftCapsule.openedAt = currentSaved.openedAt;
+      state.draftCapsule.isFavorite = currentSaved.isFavorite;
+      state.draftCapsule.dynamicDone = currentSaved.dynamicDone;
+      state.draftCapsule.dynamicAnswer = currentSaved.dynamicAnswer;
+      state.draftCapsule.herReply = currentSaved.herReply;
+      state.draftCapsule.herEvents = currentSaved.herEvents;
+    }
+  }
+  renderStats();
+  renderDaysGrid();
+  const current = getCurrentCapsule();
+  if (current) {
+    updateOpenedButtonUI(current);
+    renderHerActivityBox(current);
+  }
+  if (showFeedback) {
+    showToast('🔄 Respuestas y reacciones de ella actualizadas');
+  }
 }
 
 async function refreshAdminData() {
@@ -191,10 +251,10 @@ function renderDaysGrid() {
     btn.appendChild(num);
     btn.appendChild(icon);
 
-    if (cap.herReply && cap.herReply.trim()) {
+    if ((cap.herReply && cap.herReply.trim()) || cap.isFavorite) {
       const dot = document.createElement('span');
       dot.className = 'day-tile-dot';
-      dot.textContent = '💬';
+      dot.textContent = `${cap.herReply && cap.herReply.trim() ? '💬' : ''}${cap.isFavorite ? '❤️' : ''}`;
       btn.appendChild(dot);
     }
 
@@ -241,24 +301,7 @@ function loadDayIntoEditor(dayNumber, useCurrentDraft = false) {
 
   updateAuthorizeButtonUI(cap);
   updateOpenedButtonUI(cap);
-
-  // Show her interaction if any
-  const actBox = document.getElementById('ed-her-activity');
-  const actText = document.getElementById('ed-her-activity-text');
-  const lines = [];
-  if (cap.isOpenedByHer) lines.push('✓ Ella ya rompió el sello y abrió esta cápsula.');
-  if (cap.isFavorite) lines.push('❤️ La marcó como favorita.');
-  if (cap.dynamicDone && cap.dynamicAnswer) {
-    lines.push(`✨ Dinámica completada: "${cap.dynamicAnswer}"`);
-  }
-  if (cap.herReply) lines.push(`💬 Su mensaje para ti: "${cap.herReply}"`);
-
-  if (lines.length > 0) {
-    actBox.classList.remove('hidden');
-    actText.textContent = lines.join('\n');
-  } else {
-    actBox.classList.add('hidden');
-  }
+  renderHerActivityBox(cap);
 
   document.getElementById('ed-teaser').value = cap.teaserTitle || '';
   document.getElementById('ed-title').value = cap.unlockedTitle || '';
@@ -270,6 +313,53 @@ function loadDayIntoEditor(dayNumber, useCurrentDraft = false) {
 
   renderDynamicFieldsEditor(cap.dynamicType || 'classic', cap.dynamicPayload || {});
   renderAdminMediaList(cap.mediaItems || []);
+}
+
+function renderHerActivityBox(cap) {
+  const actBox = document.getElementById('ed-her-activity');
+  const actText = document.getElementById('ed-her-activity-text');
+  if (!actBox || !actText) return;
+
+  const fmtTime = (iso) => {
+    if (!iso) return '';
+    try {
+      return new Date(iso).toLocaleString('es-CO', {
+        month: 'short',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch {
+      return '';
+    }
+  };
+
+  const lines = [];
+  if (cap.isOpenedByHer) {
+    const when = fmtTime(cap.openedAt);
+    lines.push(`✓ Abrió esta cápsula${when ? ` (${when})` : ''}.`);
+  }
+  if (cap.isFavorite) lines.push('❤️ La marcó como favorita (Me gusta).');
+  if (cap.dynamicDone && cap.dynamicAnswer) {
+    lines.push(`✨ Respuesta / opción elegida: "${cap.dynamicAnswer}"`);
+  }
+  if (cap.herReply) lines.push(`💬 Su nota o comentario para ti:\n"${cap.herReply}"`);
+
+  if (Array.isArray(cap.herEvents) && cap.herEvents.length > 0) {
+    lines.push('');
+    lines.push('📋 Registro reciente en este capítulo:');
+    for (const ev of cap.herEvents.slice(0, 8)) {
+      const when = fmtTime(ev.ts);
+      lines.push(`• ${when ? `[${when}] ` : ''}${ev.summary}`);
+    }
+  }
+
+  if (lines.length > 0) {
+    actBox.classList.remove('hidden');
+    actText.textContent = lines.join('\n');
+  } else {
+    actBox.classList.add('hidden');
+  }
 }
 
 function countWordsLabel(text) {
@@ -1635,7 +1725,8 @@ function bindStaticEvents() {
     if (!cap.isOpenedByHer) cap.openedAt = null;
     updateOpenedButtonUI(cap);
     renderStats();
-    renderDayTiles();
+    renderDaysGrid();
+    renderHerActivityBox(cap);
     try {
       await saveCurrentDayFromEditor();
       if (cap.isOpenedByHer) {
@@ -1646,6 +1737,25 @@ function bindStaticEvents() {
       }
     } catch (err) {
       showToast('Error al guardar en la nube: ' + (err.message || 'Verifica conexión'));
+    }
+  });
+
+  // Manual Refresh & Clear Activity Buttons
+  document.getElementById('admin-refresh-activity-btn')?.addEventListener('click', () => {
+    refreshHerActivityOnly(true).catch(() => showToast('No se pudo consultar en este momento'));
+  });
+
+  document.getElementById('ed-clear-activity-btn')?.addEventListener('click', async () => {
+    const day = state.selectedDay;
+    if (!window.confirm(`¿Borrar el registro de actividad del Capítulo ${day}? (Útil si estabas haciendo pruebas)`)) {
+      return;
+    }
+    try {
+      await clearHerActivityDay(day);
+      await refreshHerActivityOnly(false);
+      showToast(`🧹 Actividad del Capítulo ${day} limpiada.`);
+    } catch {
+      showToast('No se pudo limpiar en la nube.');
     }
   });
 

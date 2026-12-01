@@ -564,12 +564,18 @@ async function openCapsuleModal(cap) {
   // Interactive Dynamic
   const dynSlot = document.createElement('div');
   renderDynamicSection(dynSlot, cap, async (result) => {
-    cap.dynamicDone = result.dynamicDone;
-    cap.dynamicAnswer = result.dynamicAnswer || '';
-    await herInteractCapsule(cap.dayNumber, {
-      dynamicDone: cap.dynamicDone,
-      dynamicAnswer: cap.dynamicAnswer
-    });
+    if (result.dynamicDone !== undefined) {
+      cap.dynamicDone = result.dynamicDone;
+      cap.dynamicAnswer = result.dynamicAnswer || '';
+      await herInteractCapsule(cap.dayNumber, {
+        dynamicDone: cap.dynamicDone,
+        dynamicAnswer: cap.dynamicAnswer
+      });
+    } else if (result.dynamicAttempt) {
+      await herInteractCapsule(cap.dayNumber, {
+        dynamicAttempt: result.dynamicAttempt
+      });
+    }
   });
   card.appendChild(dynSlot);
 
@@ -612,7 +618,7 @@ async function openCapsuleModal(cap) {
       saveReplyBtn.disabled = true;
       try {
         await herInteractCapsule(cap.dayNumber, { herReply: cap.herReply });
-        showToast('💖 ¡Tu nota se guardó! Si quieres que la vea al instante, pulsa "Enviársela por WhatsApp".');
+        showToast('💖 ¡Tu nota se guardó! Ya quedó registrada para él ✨');
       } catch {
         showToast('No se pudo guardar en este momento.');
       } finally {
@@ -627,7 +633,7 @@ async function openCapsuleModal(cap) {
         return;
       }
       cap.herReply = msg;
-      await herInteractCapsule(cap.dayNumber, { herReply: msg }).catch(() => {});
+      await herInteractCapsule(cap.dayNumber, { herReply: msg, whatsappSent: msg }).catch(() => {});
       const waText = `💌 Respuesta sobre el Capítulo ${String(cap.dayNumber).padStart(2, '0')} (${cap.unlockedTitle}):\n\n"${msg}"`;
       const phone = (state.settings?.myWhatsappPhone || '').replace(/\D/g, '');
       const waUrl = phone

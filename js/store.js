@@ -316,13 +316,152 @@ async function ghApiRequest(path, { method = 'GET', token = '', body = null, raw
 
 async function ghGetJsonFile(owner, repo, filePath, token) {
   try {
-    const file = await ghApiRequest(`/repos/${owner}/${repo}/contents/${filePath}?ref=main`, { token });
+    const file = await ghApiRequest(`/repos/${owner}/${repo}/contents/${filePath}?ref=main&_=${Date.now()}`, { token });
     const parsed = JSON.parse(base64ToUtf8(file.content));
     return { sha: file.sha, data: parsed };
   } catch (err) {
     if (err.status === 404) return { sha: null, data: null };
     throw err;
   }
+}
+
+const HER_ACTIVITY_FILE = 'her-activity.json';
+let herActivityWriteChain = Promise.resolve();
+
+function normalizeActivityData(raw) {
+  return {
+    updatedAt: raw?.updatedAt || '',
+    days: raw?.days && typeof raw.days === 'object' ? raw.days : {},
+    events: Array.isArray(raw?.events) ? raw.events : []
+  };
+}
+
+export async function getHerActivityFromVault() {
+  if (!isGitHubConfigured()) return normalizeActivityData(null);
+  const token = getStoredGitHubToken();
+  if (!token) return normalizeActivityData(null);
+  const { githubOwner, githubVaultRepo } = PUBLIC_CONFIG;
+  try {
+    const { data } = await ghGetJsonFile(githubOwner, githubVaultRepo, HER_ACTIVITY_FILE, token);
+    return normalizeActivityData(data);
+  } catch (err) {
+    console.warn('No se pudo leer actividad de ella:', err);
+    return normalizeActivityData(null);
+  }
+}
+
+function enqueueHerActivityWrite(mutatorFn, commitMsg) {
+  const run = async () => {
+    const token = getStoredGitHubToken();
+    if (!token || !isGitHubConfigured()) return;
+    const { githubOwner, githubVaultRepo } = PUBLIC_CONFIG;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { sha, data } = await ghGetJsonFile(githubOwner, githubVaultRepo, HER_ACTIVITY_FILE, token);
+      const activity = normalizeActivityData(data);
+      mutatorFn(activity);
+      activity.updatedAt = new Date().toISOString();
+      try {
+        await ghApiRequest(`/repos/${githubOwner}/${githubVaultRepo}/contents/${HER_ACTIVITY_FILE}`, {
+          method: 'PUT',
+          token,
+          body: {
+            message: commitMsg,
+            content: utf8ToBase64(JSON.stringify(activity, null, 2)),
+            branch: 'main',
+            ...(sha ? { sha } : {})
+          }
+        });
+        return;
+      } catch (err) {
+        if (err.status === 409 && attempt < 2) continue;
+        throw err;
+      }
+    }
+  };
+
+  herActivityWriteChain = herActivityWriteChain.then(run, run);
+  return herActivityWriteChain;
+}
+
+async function syncHerActivityToVault(dayNumber, changes) {
+  const now = new Date().toISOString();
+  const key = String(dayNumber);
+  await enqueueHerActivityWrite((activity) => {
+    if (!activity.days[key]) activity.days[key] = {};
+    const d = activity.days[key];
+    d.updatedAt = now;
+
+    if (changes.isOpenedByHer !== undefined) {
+      d.isOpenedByHer = Boolean(changes.isOpenedByHer);
+      if (d.isOpenedByHer && !d.openedAt) d.openedAt = now;
+      if (!d.isOpenedByHer) d.openedAt = null;
+      if (d.isOpenedByHer) {
+        activity.events.unshift({ ts: now, dayNumber, type: 'open', summary: 'Abrió el capítulo ✨' });
+      }
+    }
+    if (changes.isFavorite !== undefined) {
+      d.isFavorite = Boolean(changes.isFavorite);
+      d.favoriteAt = now;
+      activity.events.unshift({
+        ts: now,
+        dayNumber,
+        type: 'favorite',
+        summary: d.isFavorite ? 'Marcó Me gusta ❤️' : 'Quitó Me gusta 🤍'
+      });
+    }
+    if (changes.dynamicDone !== undefined) {
+      d.dynamicDone = Boolean(changes.dynamicDone);
+      d.dynamicAnswer = changes.dynamicAnswer || '';
+      d.dynamicAt = now;
+      if (d.dynamicAnswer) {
+        activity.events.unshift({
+          ts: now,
+          dayNumber,
+          type: 'dynamic',
+          summary: `Eligió / respondió: "${d.dynamicAnswer}"`
+        });
+      }
+    }
+    if (changes.dynamicAttempt) {
+      activity.events.unshift({
+        ts: now,
+        dayNumber,
+        type: 'attempt',
+        summary: `Tocó opción: "${changes.dynamicAttempt}"`
+      });
+    }
+    if (changes.herReply !== undefined) {
+      d.herReply = changes.herReply;
+      d.replyAt = now;
+      activity.events.unshift({
+        ts: now,
+        dayNumber,
+        type: 'reply',
+        summary: changes.herReply ? `Escribió: "${changes.herReply}"` : 'Dejó la nota vacía'
+      });
+    }
+    if (changes.whatsappSent) {
+      activity.events.unshift({
+        ts: now,
+        dayNumber,
+        type: 'whatsapp',
+        summary: `Pulsó enviar por WhatsApp: "${changes.whatsappSent}"`
+      });
+    }
+
+    if (activity.events.length > 200) {
+      activity.events = activity.events.slice(0, 200);
+    }
+  }, `Actividad de ella · Cap ${dayNumber}`);
+}
+
+export async function clearHerActivityDay(dayNumber) {
+  const key = String(dayNumber);
+  await enqueueHerActivityWrite((activity) => {
+    if (activity.days[key]) delete activity.days[key];
+    activity.events = activity.events.filter((ev) => ev.dayNumber !== dayNumber);
+  }, `Limpiar actividad Cap ${dayNumber}`);
 }
 
 async function ghPutBase64File(owner, repo, filePath, base64Content, commitMsg, token) {
@@ -900,6 +1039,13 @@ export async function herInteractCapsule(dayNumber, changes) {
   const mode = getBackendMode();
 
   if (mode === 'supabase') {
+    const hasCoreField =
+      changes.isOpenedByHer !== undefined ||
+      changes.isFavorite !== undefined ||
+      changes.dynamicDone !== undefined ||
+      changes.dynamicAnswer !== undefined ||
+      changes.herReply !== undefined;
+    if (!hasCoreField) return true;
     const sb = await getSupabase();
     const { data, error } = await sb.rpc('her_interact_capsule', {
       p_day: dayNumber,
@@ -932,6 +1078,11 @@ export async function herInteractCapsule(dayNumber, changes) {
       progress[key] = cur;
     }
     saveHerLocalProgress(progress);
+    try {
+      await syncHerActivityToVault(dayNumber, changes);
+    } catch (err) {
+      console.warn('No se pudo sincronizar actividad con la nube:', err);
+    }
     return true;
   }
 
@@ -1097,15 +1248,36 @@ export async function getAdminCapsules() {
     return data.map(mapDbCapsuleToModel);
   }
 
-  // Cargar siempre la base de datos real desde public.json como fuente de verdad
-  const snap = await fetchPublicGitHubSnapshot({ preferApi: false });
+  // Cargar siempre la base de datos real desde public.json + actividad de ella desde la bóveda privada
+  const [snap, activity] = await Promise.all([
+    fetchPublicGitHubSnapshot({ preferApi: false }),
+    mode === 'github' ? getHerActivityFromVault() : Promise.resolve(null)
+  ]);
+
+  const mergeActivity = (cap) => {
+    const actDay = activity?.days?.[String(cap.dayNumber)] || {};
+    const events = Array.isArray(activity?.events)
+      ? activity.events.filter((ev) => ev.dayNumber === cap.dayNumber)
+      : [];
+    return {
+      ...cap,
+      isOpenedByHer: Boolean(actDay.isOpenedByHer || cap.isOpenedByHer),
+      openedAt: actDay.openedAt || cap.openedAt || null,
+      isFavorite: Boolean(actDay.isFavorite ?? cap.isFavorite),
+      dynamicDone: Boolean(actDay.dynamicDone || cap.dynamicDone),
+      dynamicAnswer: actDay.dynamicAnswer || cap.dynamicAnswer || '',
+      herReply: actDay.herReply !== undefined ? actDay.herReply : (cap.herReply || ''),
+      herEvents: events
+    };
+  };
+
   if (snap && Array.isArray(snap.capsules) && snap.capsules.length === 30) {
     return snap.capsules.map((c) => {
       const idea = IDEAS_BANK.find((i) => i.day === c.dayNumber);
       if (c.isAuthorized) {
-        return c;
+        return mergeActivity(c);
       }
-      return {
+      return mergeActivity({
         ...c,
         unlockedTitle: c.unlockedTitle || idea?.unlockedTitle || `Capítulo ${c.dayNumber}`,
         message: c.message || idea?.message || '',
@@ -1117,14 +1289,14 @@ export async function getAdminCapsules() {
         allowReply: c.allowReply !== undefined ? c.allowReply : Boolean(idea?.allowReply),
         hasSunflowers: c.hasSunflowers !== undefined ? c.hasSunflowers : Boolean(idea?.hasSunflowers),
         mediaItems: c.mediaItems || []
-      };
+      });
     });
   }
 
   if (mode === 'github') {
     try {
       const vault = await ensureGhVaultLoaded();
-      return vault.capsules;
+      return vault.capsules.map(mergeActivity);
     } catch (e) {
       console.warn('Error al cargar cápsulas de GitHub:', e);
     }
