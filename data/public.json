@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-01T11:53:50.134Z",
+  "updatedAt": "2026-12-01T11:59:01.246Z",
   "settings": {
     "herName": "Amor Mío",
     "birthdayIso": "2026-12-12T00:00",
@@ -205,8 +205,15 @@
     },
     {
       "dayNumber": 11,
-      "isAuthorized": false,
-      "teaserTitle": "Capítulo XI · 11 razones"
+      "isAuthorized": true,
+      "teaserTitle": "Capítulo XI · 11 razones",
+      "unlockedTitle": "11 cosas que amo de ti",
+      "message": "Hoy es capítulo 11, y aquí te dejo once verdades que guardo siempre en el corazón:\n1. La luz con la que iluminas cualquier lugar.\n2. Tu valentía inmensa para alcanzar cada sueño.\n3. La paz infinita que siento cuando me abrazas.\n4. La dulzura que pones incluso en los días difíciles.\n5. Tu mirada honesta cuando me hablas de frente.\n6. Esa risa tuya que borra cualquier cansancio.\n7. La forma tan tuya de cuidar a quienes amas.\n8. Tu fuerza silenciosa que admiro cada día.\n9. La complicidad con la que nos entendemos sin hablar.\n10. Cómo haces que un día cualquiera parezca inolvidable.\n11. El privilegio de caminar la vida tomado de tu mano.",
+      "dynamicType": "classic",
+      "dynamicPayload": {},
+      "allowReply": false,
+      "hasSunflowers": false,
+      "mediaItems": []
     },
     {
       "dayNumber": 12,
