@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-03T21:37:04.168Z",
+  "updatedAt": "2026-12-03T21:37:33.138Z",
   "settings": {
     "herName": "Amor Mío",
     "birthdayIso": "2026-12-12T00:00",
@@ -197,12 +197,12 @@
       "dayNumber": 9,
       "isAuthorized": true,
       "teaserTitle": "Capítulo IX · Brilla bajo el oro",
-      "unlockedTitle": "Sorpresa de media mañana",
+      "unlockedTitle": "Sorpresa de media tarde",
       "message": "Solo quiero hacer que hoy sea un poquito más dulce que ayer. Raspa aquí abajo:",
       "dynamicType": "scratch",
       "dynamicPayload": {
         "prompt": "Descubre qué ya viene en camino hoy",
-        "secretReward": "¡Hoy ya viene en camino tu café y postre favorito para endulzar tu mañana en el instante exacto ☕🍰!"
+        "secretReward": "¡Hoy ya viene en camino tu café y postre favorito para endulzar tu Tarde en el instante exacto ☕🍰!"
       },
       "allowReply": false,
       "hasSunflowers": false,
